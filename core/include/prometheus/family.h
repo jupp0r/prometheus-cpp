@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -119,6 +121,40 @@ class PROMETHEUS_CPP_CORE_EXPORT Family : public Collectable {
   /// if the given metric was not returned by Add().
   void Remove(T* metric);
 
+  /// \brief Limit the number of dimensional data for this family.
+  ///
+  /// When the limit is reached, Add() no longer creates new dimensional
+  /// data for unseen label sets. Instead it returns a single overflow
+  /// metric labeled {overflow="true"}. Already existing dimensional data
+  /// is unaffected and its references stay valid. This bounds the memory
+  /// used by the family even if label values are attacker-controlled.
+  ///
+  /// Lowering the limit below the current number of dimensional data does
+  /// not remove anything, it only prevents further growth.
+  ///
+  /// \param max_series Maximum number of dimensional data, not counting
+  /// the overflow metric. A value of 0 disables the limit.
+  void SetMaxSeries(std::size_t max_series);
+
+  /// \brief Returns the limit for the number of dimensional data.
+  ///
+  /// \return Maximum number of dimensional data, 0 if unlimited.
+  std::size_t GetMaxSeries() const;
+
+  /// \brief Set the limit applied to subsequently constructed families.
+  ///
+  /// The default is applied per metric type T at construction time and
+  /// can be overridden per family with SetMaxSeries(). A value of 0 (the
+  /// initial default) disables the limit.
+  ///
+  /// \param max_series Default maximum number of dimensional data.
+  static void SetDefaultMaxSeries(std::size_t max_series);
+
+  /// \brief Returns the limit applied to subsequently constructed families.
+  ///
+  /// \return Default maximum number of dimensional data, 0 if unlimited.
+  static std::size_t GetDefaultMaxSeries();
+
   /// \brief Returns true if the dimensional data with the given labels exist
   ///
   /// \param labels A set of key-value pairs (= labels) of the dimensional data.
@@ -142,15 +178,20 @@ class PROMETHEUS_CPP_CORE_EXPORT Family : public Collectable {
   std::vector<MetricFamily> Collect() const override;
 
  private:
+  static std::atomic<std::size_t> default_max_series_;
+
   std::unordered_map<Labels, std::unique_ptr<T>, detail::LabelHasher> metrics_;
 
   const std::string name_;
   const std::string help_;
   const Labels constant_labels_;
   mutable std::mutex mutex_;
+  std::size_t max_series_;       // guarded by mutex_
+  T* overflow_metric_{nullptr};  // guarded by mutex_
 
   ClientMetric CollectMetric(const Labels& labels, T* metric) const;
   T& Add(const Labels& labels, std::unique_ptr<T> object);
+  T& Insert(const Labels& labels, std::unique_ptr<T> object);
 };
 
 }  // namespace prometheus

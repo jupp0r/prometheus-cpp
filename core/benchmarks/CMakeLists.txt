@@ -4,6 +4,7 @@ add_executable(benchmarks
   benchmark_helpers.cc
   benchmark_helpers.h
   counter_bench.cc
+  family_bench.cc
   gauge_bench.cc
   histogram_bench.cc
   info_bench.cc
